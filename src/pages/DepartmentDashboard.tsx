@@ -10,8 +10,8 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { mockComplaints } from "@/lib/mockData";
-import { Complaint, categoryLabels, statusLabels, ComplaintStatus } from "@/types/complaint";
+import { useComplaints, ComplaintWithProfile, ComplaintStatus } from "@/hooks/useComplaints";
+import { useAuth } from "@/hooks/useAuth";
 import { 
   Zap, 
   Clock, 
@@ -24,61 +24,51 @@ import {
 import { formatDistanceToNow } from "date-fns";
 import { useToast } from "@/hooks/use-toast";
 
+const statusLabels: Record<string, string> = {
+  pending: "Pending",
+  in_progress: "In Progress",
+  resolved: "Resolved",
+};
+
 export default function DepartmentDashboard() {
   const { toast } = useToast();
-  const [complaints, setComplaints] = useState<Complaint[]>(
-    mockComplaints.filter((c) => c.category === "electricity")
-  );
-  const [selectedComplaint, setSelectedComplaint] = useState<Complaint | null>(null);
+  const { userRole } = useAuth();
+  const { complaints, loading, updateComplaintStatus, resolveComplaint } = useComplaints();
+  const [selectedComplaint, setSelectedComplaint] = useState<ComplaintWithProfile | null>(null);
   const [resolutionText, setResolutionText] = useState("");
   const [resolutionImages, setResolutionImages] = useState<File[]>([]);
 
+  // Filter complaints by department's category
+  const departmentCategory = userRole?.department;
+  const departmentComplaints = departmentCategory 
+    ? complaints.filter(c => c.category === departmentCategory)
+    : complaints;
+
   const stats = {
-    total: complaints.length,
-    pending: complaints.filter((c) => c.status === "pending").length,
-    inProgress: complaints.filter((c) => c.status === "in-progress").length,
-    resolved: complaints.filter((c) => c.status === "resolved").length,
+    total: departmentComplaints.length,
+    pending: departmentComplaints.filter((c) => c.status === "pending").length,
+    inProgress: departmentComplaints.filter((c) => c.status === "in_progress").length,
+    resolved: departmentComplaints.filter((c) => c.status === "resolved").length,
   };
 
   const statusVariant = {
     pending: "pending",
-    "in-progress": "inProgress",
+    in_progress: "inProgress",
     resolved: "success",
   } as const;
 
-  const handleStatusUpdate = (id: string, newStatus: ComplaintStatus) => {
-    setComplaints((prev) =>
-      prev.map((c) =>
-        c.id === id ? { ...c, status: newStatus, updatedAt: new Date() } : c
-      )
-    );
-    toast({
-      title: "Status Updated",
-      description: `Complaint marked as ${statusLabels[newStatus]}`,
-    });
+  const handleStatusUpdate = async (id: string, newStatus: ComplaintStatus) => {
+    await updateComplaintStatus(id, newStatus);
   };
 
-  const handleResolve = () => {
+  const handleResolve = async () => {
     if (!selectedComplaint || !resolutionText.trim()) return;
 
-    setComplaints((prev) =>
-      prev.map((c) =>
-        c.id === selectedComplaint.id
-          ? {
-              ...c,
-              status: "resolved" as ComplaintStatus,
-              resolutionDescription: resolutionText,
-              resolutionImages: resolutionImages.map((f) => URL.createObjectURL(f)),
-              updatedAt: new Date(),
-            }
-          : c
-      )
+    await resolveComplaint(
+      selectedComplaint.id,
+      resolutionText,
+      [] // TODO: Implement image upload
     );
-
-    toast({
-      title: "Complaint Resolved!",
-      description: "The student has been notified.",
-    });
 
     setSelectedComplaint(null);
     setResolutionText("");
@@ -94,6 +84,33 @@ export default function DepartmentDashboard() {
     setResolutionImages([...resolutionImages, ...files]);
   };
 
+  const categoryIcon = {
+    electrical: <Zap className="w-6 h-6 text-yellow-600" />,
+    plumbing: <span className="text-2xl">💧</span>,
+    wifi: <span className="text-2xl">📶</span>,
+    housekeeping: <span className="text-2xl">🧹</span>,
+    maintenance: <span className="text-2xl">🔧</span>,
+  };
+
+  const categoryName = {
+    electrical: "Electrical Department",
+    plumbing: "Plumbing Department",
+    wifi: "Network/WiFi Team",
+    housekeeping: "Housekeeping",
+    maintenance: "Maintenance",
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <div className="flex items-center justify-center h-[60vh]">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
@@ -102,10 +119,12 @@ export default function DepartmentDashboard() {
         {/* Header */}
         <div className="flex items-center gap-4 mb-8">
           <div className="w-12 h-12 rounded-xl bg-yellow-500/10 flex items-center justify-center">
-            <Zap className="w-6 h-6 text-yellow-600" />
+            {departmentCategory ? categoryIcon[departmentCategory] : <Zap className="w-6 h-6 text-yellow-600" />}
           </div>
           <div>
-            <h1 className="text-2xl font-bold">Electrical Department</h1>
+            <h1 className="text-2xl font-bold">
+              {departmentCategory ? categoryName[departmentCategory] : "All Departments"}
+            </h1>
             <p className="text-muted-foreground">Manage assigned complaints</p>
           </div>
         </div>
@@ -144,7 +163,7 @@ export default function DepartmentDashboard() {
 
         {/* Complaints List */}
         <div className="space-y-4">
-          {complaints.map((complaint) => (
+          {departmentComplaints.map((complaint) => (
             <div
               key={complaint.id}
               className="bg-card rounded-xl p-5 shadow-card"
@@ -153,8 +172,8 @@ export default function DepartmentDashboard() {
                 <div>
                   <h3 className="font-semibold mb-1">{complaint.title}</h3>
                   <p className="text-sm text-muted-foreground mb-2">
-                    By {complaint.studentName} •{" "}
-                    {formatDistanceToNow(complaint.createdAt, { addSuffix: true })}
+                    By {complaint.student_name || 'Unknown'} •{" "}
+                    {formatDistanceToNow(new Date(complaint.created_at), { addSuffix: true })}
                   </p>
                   <p className="text-sm">{complaint.description}</p>
                 </div>
@@ -168,13 +187,13 @@ export default function DepartmentDashboard() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => handleStatusUpdate(complaint.id, "in-progress")}
+                    onClick={() => handleStatusUpdate(complaint.id, "in_progress")}
                   >
                     Start Working
                     <ArrowRight className="w-4 h-4 ml-1" />
                   </Button>
                 )}
-                {complaint.status === "in-progress" && (
+                {complaint.status === "in_progress" && (
                   <Button
                     variant="success"
                     size="sm"
@@ -184,11 +203,11 @@ export default function DepartmentDashboard() {
                     Mark Resolved
                   </Button>
                 )}
-                {complaint.status === "resolved" && complaint.resolutionDescription && (
+                {complaint.status === "resolved" && complaint.resolution_description && (
                   <div className="w-full mt-2 p-3 bg-success/5 rounded-lg border border-success/20">
                     <p className="text-sm font-medium text-success mb-1">Resolution:</p>
                     <p className="text-sm text-muted-foreground">
-                      {complaint.resolutionDescription}
+                      {complaint.resolution_description}
                     </p>
                   </div>
                 )}
@@ -197,7 +216,7 @@ export default function DepartmentDashboard() {
           ))}
         </div>
 
-        {complaints.length === 0 && (
+        {departmentComplaints.length === 0 && (
           <div className="text-center py-12 text-muted-foreground">
             No complaints assigned to this department
           </div>

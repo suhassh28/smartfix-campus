@@ -12,57 +12,88 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { mockComplaints, mockUser } from "@/lib/mockData";
-import { Complaint, ComplaintCategory } from "@/types/complaint";
+import { useAuth } from "@/hooks/useAuth";
+import { useComplaints, ComplaintCategory } from "@/hooks/useComplaints";
 import { Plus, User, Building, CheckCircle, Clock, AlertCircle } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
 
 export default function StudentDashboard() {
-  const { toast } = useToast();
-  const [complaints, setComplaints] = useState<Complaint[]>(mockComplaints);
+  const { user, profile } = useAuth();
+  const { complaints, loading, createComplaint } = useComplaints();
   const [showForm, setShowForm] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Filter to only show current user's complaints
+  const myComplaints = complaints.filter(c => c.user_id === user?.id);
 
   const handleSubmit = async (data: {
     title: string;
     description: string;
-    category: ComplaintCategory;
+    category: string;
     images: File[];
   }) => {
     setIsSubmitting(true);
     
-    // Simulate API call
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-
-    const newComplaint: Complaint = {
-      id: `c-${Date.now()}`,
-      title: data.title,
-      description: data.description,
-      category: data.category,
-      status: "pending",
-      images: data.images.map((f) => URL.createObjectURL(f)),
-      studentId: mockUser.id,
-      studentName: mockUser.name,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+    // Map frontend category to database category
+    const categoryMap: Record<string, ComplaintCategory> = {
+      electricity: 'electrical',
+      water: 'plumbing',
+      wifi: 'wifi',
+      cleanliness: 'housekeeping',
+      maintenance: 'maintenance',
+      other: 'maintenance',
     };
 
-    setComplaints([newComplaint, ...complaints]);
-    setShowForm(false);
-    setIsSubmitting(false);
+    const dbCategory = categoryMap[data.category] || 'maintenance';
 
-    toast({
-      title: "Complaint Submitted!",
-      description: "Your complaint has been registered and forwarded to the relevant department.",
+    const { error } = await createComplaint({
+      title: data.title,
+      description: data.description,
+      category: dbCategory,
+      images: [], // TODO: Implement image upload to storage
     });
+
+    if (!error) {
+      setShowForm(false);
+    }
+    setIsSubmitting(false);
   };
 
   const stats = {
-    total: complaints.length,
-    pending: complaints.filter((c) => c.status === "pending").length,
-    inProgress: complaints.filter((c) => c.status === "in-progress").length,
-    resolved: complaints.filter((c) => c.status === "resolved").length,
+    total: myComplaints.length,
+    pending: myComplaints.filter((c) => c.status === "pending").length,
+    inProgress: myComplaints.filter((c) => c.status === "in_progress").length,
+    resolved: myComplaints.filter((c) => c.status === "resolved").length,
   };
+
+  // Convert DB complaint to UI format
+  const convertComplaint = (c: typeof myComplaints[0]) => ({
+    id: c.id,
+    title: c.title,
+    description: c.description,
+    category: c.category === 'electrical' ? 'electricity' : 
+              c.category === 'plumbing' ? 'water' : 
+              c.category === 'housekeeping' ? 'cleanliness' : c.category,
+    status: c.status === 'in_progress' ? 'in-progress' : c.status,
+    images: c.images || [],
+    resolutionImages: c.resolution_images || [],
+    resolutionDescription: c.resolution_description || undefined,
+    rating: c.rating || undefined,
+    studentId: c.user_id,
+    studentName: c.student_name || 'Unknown',
+    createdAt: new Date(c.created_at),
+    updatedAt: new Date(c.updated_at),
+  });
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <div className="flex items-center justify-center h-[60vh]">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -88,10 +119,13 @@ export default function StudentDashboard() {
               <User className="w-6 h-6 text-primary-foreground" />
             </div>
             <div>
-              <h2 className="font-semibold">{mockUser.name}</h2>
+              <h2 className="font-semibold">{profile?.full_name || user?.email}</h2>
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Building className="w-4 h-4" />
-                <span>{mockUser.hostelBlock} • Room {mockUser.roomNumber}</span>
+                <span>
+                  {profile?.hostel_block ? `Block ${profile.hostel_block}` : 'No block assigned'}
+                  {profile?.room_number ? ` • Room ${profile.room_number}` : ''}
+                </span>
               </div>
             </div>
           </div>
@@ -149,37 +183,37 @@ export default function StudentDashboard() {
           </TabsList>
 
           <TabsContent value="all" className="grid md:grid-cols-2 gap-4">
-            {complaints.map((complaint) => (
-              <ComplaintCard key={complaint.id} complaint={complaint} />
+            {myComplaints.map((complaint) => (
+              <ComplaintCard key={complaint.id} complaint={convertComplaint(complaint) as any} />
             ))}
           </TabsContent>
 
           <TabsContent value="pending" className="grid md:grid-cols-2 gap-4">
-            {complaints
+            {myComplaints
               .filter((c) => c.status === "pending")
               .map((complaint) => (
-                <ComplaintCard key={complaint.id} complaint={complaint} />
+                <ComplaintCard key={complaint.id} complaint={convertComplaint(complaint) as any} />
               ))}
           </TabsContent>
 
           <TabsContent value="in-progress" className="grid md:grid-cols-2 gap-4">
-            {complaints
-              .filter((c) => c.status === "in-progress")
+            {myComplaints
+              .filter((c) => c.status === "in_progress")
               .map((complaint) => (
-                <ComplaintCard key={complaint.id} complaint={complaint} />
+                <ComplaintCard key={complaint.id} complaint={convertComplaint(complaint) as any} />
               ))}
           </TabsContent>
 
           <TabsContent value="resolved" className="grid md:grid-cols-2 gap-4">
-            {complaints
+            {myComplaints
               .filter((c) => c.status === "resolved")
               .map((complaint) => (
-                <ComplaintCard key={complaint.id} complaint={complaint} />
+                <ComplaintCard key={complaint.id} complaint={convertComplaint(complaint) as any} />
               ))}
           </TabsContent>
         </Tabs>
 
-        {complaints.length === 0 && (
+        {myComplaints.length === 0 && (
           <div className="text-center py-12">
             <p className="text-muted-foreground mb-4">No complaints yet</p>
             <Button variant="hero" onClick={() => setShowForm(true)}>

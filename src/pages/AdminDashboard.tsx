@@ -18,8 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { mockComplaints, mockStats } from "@/lib/mockData";
-import { categoryLabels, statusLabels, ComplaintCategory } from "@/types/complaint";
+import { useComplaints } from "@/hooks/useComplaints";
 import { 
   Search, 
   Filter, 
@@ -33,24 +32,61 @@ import {
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 
+const categoryLabels: Record<string, string> = {
+  electrical: "Electrical",
+  plumbing: "Water/Plumbing",
+  wifi: "WiFi/Network",
+  housekeeping: "Cleanliness",
+  maintenance: "Maintenance",
+};
+
+const statusLabels: Record<string, string> = {
+  pending: "Pending",
+  in_progress: "In Progress",
+  resolved: "Resolved",
+};
+
 export default function AdminDashboard() {
+  const { complaints, loading } = useComplaints();
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
-  const filteredComplaints = mockComplaints.filter((complaint) => {
+  const filteredComplaints = complaints.filter((complaint) => {
     const matchesSearch = complaint.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      complaint.studentName.toLowerCase().includes(searchQuery.toLowerCase());
+      (complaint.student_name || '').toLowerCase().includes(searchQuery.toLowerCase());
     const matchesCategory = categoryFilter === "all" || complaint.category === categoryFilter;
     const matchesStatus = statusFilter === "all" || complaint.status === statusFilter;
     return matchesSearch && matchesCategory && matchesStatus;
   });
 
+  const stats = {
+    totalComplaints: complaints.length,
+    resolved: complaints.filter(c => c.status === 'resolved').length,
+    inProgress: complaints.filter(c => c.status === 'in_progress').length,
+    pending: complaints.filter(c => c.status === 'pending').length,
+    avgResolutionTime: "2.5 days",
+    satisfactionRate: complaints.filter(c => c.rating).length > 0 
+      ? (complaints.filter(c => c.rating).reduce((sum, c) => sum + (c.rating || 0), 0) / complaints.filter(c => c.rating).length).toFixed(1) + "/5"
+      : "N/A",
+  };
+
   const statusVariant = {
     pending: "pending",
-    "in-progress": "inProgress",
+    in_progress: "inProgress",
     resolved: "success",
   } as const;
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <div className="flex items-center justify-center h-[60vh]">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -70,42 +106,42 @@ export default function AdminDashboard() {
               <BarChart3 className="w-4 h-4" />
               <span className="text-xs">Total</span>
             </div>
-            <p className="text-2xl font-bold">{mockStats.totalComplaints}</p>
+            <p className="text-2xl font-bold">{stats.totalComplaints}</p>
           </div>
           <div className="bg-card rounded-xl p-4 shadow-card">
             <div className="flex items-center gap-2 text-success mb-2">
               <CheckCircle className="w-4 h-4" />
               <span className="text-xs">Resolved</span>
             </div>
-            <p className="text-2xl font-bold text-success">{mockStats.resolved}</p>
+            <p className="text-2xl font-bold text-success">{stats.resolved}</p>
           </div>
           <div className="bg-card rounded-xl p-4 shadow-card">
             <div className="flex items-center gap-2 text-primary mb-2">
               <Clock className="w-4 h-4" />
               <span className="text-xs">In Progress</span>
             </div>
-            <p className="text-2xl font-bold text-primary">{mockStats.inProgress}</p>
+            <p className="text-2xl font-bold text-primary">{stats.inProgress}</p>
           </div>
           <div className="bg-card rounded-xl p-4 shadow-card">
             <div className="flex items-center gap-2 text-muted-foreground mb-2">
               <AlertCircle className="w-4 h-4" />
               <span className="text-xs">Pending</span>
             </div>
-            <p className="text-2xl font-bold">{mockStats.pending}</p>
+            <p className="text-2xl font-bold">{stats.pending}</p>
           </div>
           <div className="bg-card rounded-xl p-4 shadow-card">
             <div className="flex items-center gap-2 text-muted-foreground mb-2">
               <TrendingUp className="w-4 h-4" />
               <span className="text-xs">Avg Time</span>
             </div>
-            <p className="text-2xl font-bold">{mockStats.avgResolutionTime}</p>
+            <p className="text-2xl font-bold">{stats.avgResolutionTime}</p>
           </div>
           <div className="bg-card rounded-xl p-4 shadow-card">
             <div className="flex items-center gap-2 text-warning mb-2">
               <Users className="w-4 h-4" />
               <span className="text-xs">Satisfaction</span>
             </div>
-            <p className="text-2xl font-bold text-warning">{mockStats.satisfactionRate}</p>
+            <p className="text-2xl font-bold text-warning">{stats.satisfactionRate}</p>
           </div>
         </div>
 
@@ -166,13 +202,13 @@ export default function AdminDashboard() {
             <TableBody>
               {filteredComplaints.map((complaint) => (
                 <TableRow key={complaint.id}>
-                  <TableCell className="font-mono text-xs">{complaint.id}</TableCell>
+                  <TableCell className="font-mono text-xs">{complaint.id.slice(0, 8)}</TableCell>
                   <TableCell className="font-medium max-w-[200px] truncate">
                     {complaint.title}
                   </TableCell>
-                  <TableCell>{complaint.studentName}</TableCell>
+                  <TableCell>{complaint.student_name || 'Unknown'}</TableCell>
                   <TableCell>
-                    <span className="text-sm">{categoryLabels[complaint.category]}</span>
+                    <span className="text-sm">{categoryLabels[complaint.category] || complaint.category}</span>
                   </TableCell>
                   <TableCell>
                     <Badge variant={statusVariant[complaint.status]}>
@@ -180,7 +216,7 @@ export default function AdminDashboard() {
                     </Badge>
                   </TableCell>
                   <TableCell className="text-muted-foreground text-sm">
-                    {formatDistanceToNow(complaint.createdAt, { addSuffix: true })}
+                    {formatDistanceToNow(new Date(complaint.created_at), { addSuffix: true })}
                   </TableCell>
                   <TableCell className="text-right">
                     <Button variant="ghost" size="sm">
