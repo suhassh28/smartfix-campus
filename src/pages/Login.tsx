@@ -51,7 +51,7 @@ export default function Login() {
 
     if (error) {
       let errorMessage = "An error occurred during login.";
-      
+
       if (error.message.includes("Invalid login credentials")) {
         errorMessage = "Invalid email or password. Please try again.";
       } else if (error.message.includes("Email not confirmed")) {
@@ -71,8 +71,11 @@ export default function Login() {
       title: "Welcome back!",
       description: "You have been logged in successfully.",
     });
-    
+
     setIsLoading(false);
+    // Navigate immediately; ProtectedRoute will re-route to /admin or /department
+    // once the role is loaded, if needed.
+    navigate('/student', { replace: true });
   };
 
   if (loading) {
